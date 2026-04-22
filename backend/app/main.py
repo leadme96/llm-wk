@@ -10,12 +10,12 @@ Karpathy LLM Wiki V2 架构：
 import asyncio
 import logging
 import sys
+from contextlib import asynccontextmanager
 from pathlib import Path
 from mimetypes import guess_type
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, Response
 
 # 项目根目录
@@ -25,10 +25,39 @@ sys.path.insert(0, str(ROOT))
 # 静态文件目录
 STATIC_DIR = Path(__file__).parent / "static"
 
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """应用生命周期管理"""
+    # Startup: 检查待编译文件，自动加入后台任务
+    raw_dir = ROOT / "raw"
+    if raw_dir.exists():
+        try:
+            from tools.state import StateManager
+            from app.api.compile import _compile_state, _run_compile
+
+            state = StateManager(str(ROOT / ".state"))
+            pending = state.get_unprocessed_files(str(raw_dir))
+
+            if pending:
+                logging.info(f"[Startup] 发现 {len(pending)} 个待编译文件，启动后台编译任务")
+                _compile_state["running"] = True
+                _compile_state["log"] = [f"🚀 启动时发现 {len(pending)} 个待编译文件"]
+                asyncio.create_task(_run_compile(full=False))
+        except Exception as e:
+            logging.error(f"[Startup] 检查待编译文件失败: {e}")
+
+    yield
+
+    # Shutdown: 清理资源（如有需要）
+    pass
+
+
 app = FastAPI(
     title="LLM Wiki",
     version="2.0.0",
     description="LLM-powered Knowledge Base (Karpathy Style)",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -51,29 +80,6 @@ app.include_router(query_router, prefix="/api")
 app.include_router(compile_router, prefix="/api")
 app.include_router(logs_router, prefix="/api")
 app.include_router(ingest_router, prefix="/api")
-
-
-@app.on_event("startup")
-async def startup_event():
-    """启动时检查待编译文件，自动加入后台任务"""
-    from app.api.compile import _compile_state, _run_compile
-
-    raw_dir = ROOT / "raw"
-    if not raw_dir.exists():
-        return
-
-    try:
-        from tools.state import StateManager
-        state = StateManager(str(ROOT / ".state"))
-        pending = state.get_unprocessed_files(str(raw_dir))
-
-        if pending:
-            logging.info(f"[Startup] 发现 {len(pending)} 个待编译文件，启动后台编译任务")
-            _compile_state["running"] = True
-            _compile_state["log"] = [f"🚀 启动时发现 {len(pending)} 个待编译文件"]
-            asyncio.create_task(_run_compile(full=False))
-    except Exception as e:
-        logging.error(f"[Startup] 检查待编译文件失败: {e}")
 
 
 @app.get("/")
