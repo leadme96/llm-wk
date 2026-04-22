@@ -111,11 +111,21 @@ async def _run_compile(full: bool = False):
 
 
 async def _sse_generator() -> AsyncGenerator[str, None]:
-    """SSE 流：推送日志行"""
+    """SSE 流：推送进度和日志"""
     last_idx = 0
     sent_done = False
 
     while True:
+        # 推送进度
+        progress_data = json.dumps({
+            "type": "progress",
+            "running": _compile_state["running"],
+            "total": _compile_state["total"],
+            "completed": _compile_state["completed"],
+        })
+        yield f"data: {progress_data}\n\n"
+
+        # 推送日志
         log = _compile_state["log"]
         if len(log) > last_idx:
             for line in log[last_idx:]:
@@ -124,15 +134,12 @@ async def _sse_generator() -> AsyncGenerator[str, None]:
             last_idx = len(log)
 
         if not _compile_state["running"] and not sent_done:
-            data = json.dumps({
-                "type": "done",
-                "last_run": _compile_state["last_run"],
-            })
+            data = json.dumps({"type": "done"})
             yield f"data: {data}\n\n"
             sent_done = True
             break
 
-        await asyncio.sleep(0.5)
+        await asyncio.sleep(0.3)
 
 
 @router.get("/compile/stream")
