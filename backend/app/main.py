@@ -24,55 +24,53 @@ sys.path.insert(0, str(ROOT))
 # 静态文件目录
 STATIC_DIR = Path(__file__).parent / "static"
 
-# 启动检查函数引用
-_startup_check = None
+
+def create_app():
+    """创建 FastAPI 应用"""
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        """应用生命周期管理"""
+        # Startup: 检查待编译文件，自动加入后台任务
+        from app.api.compile import check_and_start_compile
+        await check_and_start_compile()
+
+        yield
+
+        # Shutdown: 清理资源（如有需要）
+        pass
+
+    app = FastAPI(
+        title="LLM Wiki",
+        version="2.0.0",
+        description="LLM-powered Knowledge Base (Karpathy Style)",
+        lifespan=lifespan,
+    )
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    # 安装日志处理器
+    from app.api.logs import install_ui_handler
+    install_ui_handler(level=logging.DEBUG)
+
+    # 注册 API 路由
+    from app.api import config_router, wiki_router, query_router, compile_router, logs_router, ingest_router
+
+    app.include_router(config_router, prefix="/api")
+    app.include_router(wiki_router, prefix="/api")
+    app.include_router(query_router, prefix="/api")
+    app.include_router(compile_router, prefix="/api")
+    app.include_router(logs_router, prefix="/api")
+    app.include_router(ingest_router, prefix="/api")
+
+    return app
 
 
-@asynccontextmanager
-async def lifespan(_app: FastAPI):
-    """应用生命周期管理"""
-    # Startup: 检查待编译文件，自动加入后台任务
-    global _startup_check
-    if _startup_check is not None:
-        await _startup_check()
-
-    yield
-
-    # Shutdown: 清理资源（如有需要）
-    pass
-
-
-app = FastAPI(
-    title="LLM Wiki",
-    version="2.0.0",
-    description="LLM-powered Knowledge Base (Karpathy Style)",
-    lifespan=lifespan,
-)
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-# 安装日志处理器
-from app.api.logs import install_ui_handler
-install_ui_handler(level=logging.DEBUG)
-
-# 注册 API 路由
-from app.api import config_router, wiki_router, query_router, compile_router, logs_router, ingest_router
-
-app.include_router(config_router, prefix="/api")
-app.include_router(wiki_router, prefix="/api")
-app.include_router(query_router, prefix="/api")
-app.include_router(compile_router, prefix="/api")
-app.include_router(logs_router, prefix="/api")
-app.include_router(ingest_router, prefix="/api")
-
-# 路由注册后，初始化启动检查函数
-from app.api.compile import check_and_start_compile
-_startup_check = check_and_start_compile
+app = create_app()
 
 
 @app.get("/")
