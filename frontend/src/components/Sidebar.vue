@@ -1,0 +1,217 @@
+<template>
+  <aside class="sidebar">
+    <div class="sidebar-header">
+      <span class="sidebar-title">{{ title }}</span>
+      <button class="sidebar-close" @click="$emit('close')">×</button>
+    </div>
+    <div class="sidebar-body">
+      <div v-if="loading" class="loading-center">
+        <div class="spinner"></div>
+      </div>
+
+      <!-- Entry View -->
+      <template v-else-if="mode === 'entry' && entry">
+        <div class="entry-meta">
+          <span class="badge" :class="entryType">{{ entryType }}</span>
+        </div>
+        <div class="entry-body" v-html="renderedBody" @click="handleWikiLink"></div>
+        <div class="links-section" v-if="entry.links.length">
+          <h4>链出</h4>
+          <div class="link-chips">
+            <span
+              v-for="link in entry.links"
+              :key="link"
+              class="link-chip"
+              @click="$emit('openEntry', link)"
+            >{{ link }}</span>
+          </div>
+        </div>
+        <div class="links-section" v-if="entry.backlinks.length">
+          <h4>链入</h4>
+          <div class="link-chips">
+            <span
+              v-for="link in entry.backlinks"
+              :key="link"
+              class="link-chip"
+              @click="$emit('openEntry', link)"
+            >{{ link }}</span>
+          </div>
+        </div>
+      </template>
+
+      <!-- Search Results -->
+      <template v-else-if="mode === 'search'">
+        <div v-if="searchResults.length === 0" class="empty-state">
+          未找到匹配条目
+        </div>
+        <div
+          v-for="result in searchResults"
+          :key="result.filename"
+          class="search-result"
+          @click="$emit('openEntry', result.filename.replace('.md', ''))"
+        >
+          <div class="result-title">{{ result.title }}</div>
+          <div class="result-snippet">{{ result.snippet }}</div>
+          <div class="result-score">相关度 {{ result.score.toFixed(2) }}</div>
+        </div>
+      </template>
+
+      <!-- Ask Result -->
+      <template v-else-if="mode === 'ask'">
+        <div v-if="askResult" class="ask-result">
+          <div class="answer-question">Q: {{ askResult.question }}</div>
+          <div class="entry-body" v-html="renderedAnswer" @click="handleWikiLink"></div>
+          <div class="answer-sources" v-if="askResult.sources.length">
+            <h4>引用来源</h4>
+            <div class="link-chips">
+              <span
+                v-for="source in askResult.sources"
+                :key="source"
+                class="link-chip"
+                @click="$emit('openEntry', source.replace('.md', ''))"
+              >{{ source.replace('answers/', '').replace('.md', '') }}</span>
+            </div>
+          </div>
+          <div class="answer-cost">花费 ${{ askResult.cost_usd.toFixed(5) }}</div>
+        </div>
+      </template>
+    </div>
+  </aside>
+</template>
+
+<script setup lang="ts">
+import { ref, computed, watch } from 'vue'
+import { marked } from 'marked'
+import { getEntry, search, ask } from '@/api'
+import type { Entry, SearchResult, AskResponse } from '@/types'
+
+const props = defineProps<{
+  mode: 'entry' | 'search' | 'ask'
+  entryName?: string | null
+}>()
+
+const emit = defineEmits<{
+  close: []
+  openEntry: [name: string]
+}>()
+
+const loading = ref(false)
+const entry = ref<Entry | null>(null)
+const searchResults = ref<SearchResult[]>([])
+const askResult = ref<AskResponse | null>(null)
+
+const title = computed(() => {
+  if (props.mode === 'entry') return entry.value?.name || '加载中...'
+  if (props.mode === 'search') return `搜索结果 (${searchResults.value.length})`
+  return '知识库问答'
+})
+
+const entryType = computed(() => {
+  if (!entry.value) return 'entry'
+  const tags = entry.value.frontmatter?.tags || []
+  if (Array.isArray(tags) && tags.includes('stub')) return 'stub'
+  if (entry.value.frontmatter?.source_type === 'answer') return 'answer'
+  return 'entry'
+})
+
+// 将 markdown 渲染为 HTML
+const renderedBody = computed(() => {
+  if (!entry.value) return ''
+  // 使用 body_md 渲染
+  return marked(entry.value.body_md) as string
+})
+
+// 渲染答案内容
+const renderedAnswer = computed(() => {
+  if (!askResult.value) return ''
+  return marked(askResult.value.answer_md) as string
+})
+
+watch(() => props.entryName, async (name) => {
+  if (props.mode === 'entry' && name) {
+    loading.value = true
+    try {
+      entry.value = await getEntry(name)
+    } catch (e) {
+      entry.value = null
+    } finally {
+      loading.value = false
+    }
+  }
+}, { immediate: true })
+
+watch(() => props.mode, async (_mode) => {
+  // Handle mode changes for search/ask
+}, { immediate: true })
+
+async function loadSearch(query: string) {
+  loading.value = true
+  try {
+    const result = await search(query)
+    searchResults.value = result.results
+  } finally {
+    loading.value = false
+  }
+}
+
+async function loadAsk(question: string) {
+  loading.value = true
+  try {
+    askResult.value = await ask(question, true)
+  } finally {
+    loading.value = false
+  }
+}
+
+// 处理 wiki-link 点击
+function handleWikiLink(event: MouseEvent) {
+  const target = event.target as HTMLElement
+  if (target.classList.contains('wiki-link') || target.closest('.wiki-link')) {
+    const link = target.closest('.wiki-link') || target
+    const entryName = link.getAttribute('data-entry')
+    if (entryName) {
+      emit('openEntry', entryName)
+    }
+  }
+}
+
+defineExpose({ loadSearch, loadAsk })
+</script>
+
+<style scoped>
+.loading-center {
+  display: flex;
+  justify-content: center;
+  padding-top: 24px;
+}
+
+.empty-state {
+  color: var(--text2);
+  padding-top: 12px;
+}
+
+.answer-question {
+  font-weight: 600;
+  margin-bottom: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.answer-sources {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.answer-sources h4 {
+  font-size: 12px;
+  color: var(--text2);
+  margin-bottom: 8px;
+}
+
+.answer-cost {
+  margin-top: 12px;
+  font-size: 12px;
+  color: var(--text2);
+}
+</style>

@@ -1,0 +1,172 @@
+# SDD Configuration
+# Schema: sdd
+
+schema: sdd
+
+# Project Context
+context:
+  project_name: "LLM Wiki"
+  project_type: "knowledge-base"
+  description: |
+    基于 Karpathy LLM Wiki V2 方法论的知识库系统。
+    将原始资料（PDF/网页/视频）编译为结构化知识条目，
+    支持 TF-IDF 搜索、LLM 问答、答案回流。
+
+  tech_stack:
+    - python
+    - fastapi
+    - vue
+    - typescript
+    - vite
+    - d3
+
+  architecture: |
+    扁平化架构（Karpathy 风格）：
+    - tools/     → CLI 工具（核心层，可独立运行）
+    - backend/   → FastAPI（调用 tools/）
+    - frontend/  → Vue 3 前端
+    - raw/       → 原始资料
+    - wiki/      → 知识条目
+    - templates/ → LLM prompt 模板
+    - .state/    → 编译状态
+
+  key_directories:
+    tools: "CLI 工具（compile_wiki, ask, search, llm_client）"
+    backend: "FastAPI 后端（调用 tools）"
+    frontend: "Vue 3 前端"
+    raw: "原始资料（articles, papers, media-notes）"
+    wiki: "编译后的知识条目（支持 [[wiki links]]）"
+    templates: "LLM prompt 模板"
+    state: "编译状态、断点续做"
+
+# Rules
+rules:
+  # Code Patterns（扫描提取的代码模式）
+  code_patterns:
+    cli_tool:
+      source: "tools/compile_wiki.py"
+      description: "CLI 工具统一写法：独立脚本 + 函数式 API"
+      snippet: |
+        #!/usr/bin/env python3
+        # -*- coding: utf-8 -*-
+        """
+        工具说明 — 一句话描述。
+
+        用法：
+          python tools/xxx.py              # 默认模式
+          python tools/xxx.py --full       # 全量模式
+        """
+
+        import sys
+        from pathlib import Path
+        from typing import Optional
+
+        # 项目根目录
+        ROOT = Path(__file__).resolve().parent.parent
+        sys.path.insert(0, str(ROOT))
+
+        from tools.llm_client import LLMClient
+        from tools.state import StateManager
+
+        def run_xxx(...) -> dict:
+            """执行核心逻辑，返回结果字典。"""
+            ...
+
+        if __name__ == "__main__":
+            import argparse
+            parser = argparse.ArgumentParser(description="...")
+            ...
+
+    api_handler:
+      source: "backend/app/api/wiki.py"
+      description: "FastAPI 路由处理器：简洁、调用 tools/"
+      snippet: |
+        """API 说明"""
+        import sys
+        from pathlib import Path
+
+        from fastapi import APIRouter, HTTPException
+
+        router = APIRouter()
+
+        ROOT = Path(__file__).resolve().parent.parent.parent.parent
+        sys.path.insert(0, str(ROOT))
+
+        @router.get("/xxx")
+        async def get_xxx():
+            """返回 xxx 数据"""
+            # 调用 tools/ 层
+            from tools.xxx import run_xxx
+            result = await asyncio.to_thread(run_xxx)
+            return result
+
+    fastapi_entry:
+      source: "backend/app/main.py"
+      description: "FastAPI 入口：注册路由 + CORS + SPA fallback"
+      snippet: |
+        from fastapi import FastAPI
+        from fastapi.middleware.cors import CORSMiddleware
+
+        app = FastAPI(title="...", version="...")
+
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=["*"],
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
+
+        # 注册路由
+        from app.api import xxx_router
+        app.include_router(xxx_router, prefix="/api")
+
+    vue_component:
+      source: "frontend/src/App.vue"
+      description: "Vue 3 组件：setup script + Pinia stores"
+      snippet: |
+        <template>
+          <div id="app">
+            <ComponentA @event="handler" />
+          </div>
+        </template>
+
+        <script setup lang="ts">
+        import { ref, onMounted } from 'vue'
+        import { useStore } from '@/stores'
+
+        const store = useStore()
+        const state = ref<Type>(initial)
+
+        onMounted(async () => {
+          await store.load()
+        })
+        </script>
+
+  # Skill Dispatch Rules
+  skill_dispatch:
+    - trigger:
+        tech_stack: [python, fastapi]
+      skill: "python-pro"
+      phases: [apply, review]
+
+    - trigger:
+        tech_stack: [vue, typescript]
+      skill: "frontend-developer"
+      phases: [apply, review]
+
+  # Naming Conventions
+  naming:
+    python_files: "snake_case.py"
+    vue_files: "PascalCase.vue"
+    api_routes: "snake_case.py"
+    cli_tools: "snake_case.py"
+
+  # Testing
+  testing:
+    backend: "pytest + asyncio"
+    frontend: "vitest"
+
+  # Documentation
+  documentation:
+    api_docs: "FastAPI auto-generated /docs"
+    cli_help: "argparse --help"

@@ -1,0 +1,46 @@
+api_key: "sk-sp-hG72quBcRy1FgUxf61dmF0oeXKYi5CH1Ls2YT0gaIyrfinTY"
+auth_mode: auto
+base_url: "https://api.lkeap.cloud.tencent.com/coding/anthropic"
+compile:
+  git_auto_commit: false
+  max_file_size_kb: 50
+llm:
+  max_tokens: 4096
+  max_tokens_by_tool:
+    ask: 4096
+    brief: 1000
+    compile: 8192
+    explore: 2000
+    lint_ai: 2000
+    merge: 4096
+    report: 4096
+    search: 1000
+    slides: 3000
+    stub_fill: 2000
+  model: glm-5
+  model_by_tool:
+    brief: minimax-m2.5
+    explore: minimax-m2.5
+    lint_ai: minimax-m2.5
+    search: minimax-m2.5
+    stub_fill: minimax-m2.5
+  pricing:
+    minimax-m2.5:
+      input: 0.5
+      output: 2.0
+    glm-5:
+      input: 1.0
+      output: 5.0
+    kimi-k2.5:
+      input: 2.0
+      output: 10.0
+  retry_count: 3
+  retry_delay_base: 2
+paths:
+  raw: raw
+  state: .state
+  templates: templates
+  wiki: wiki
+wiki:
+  language: zh
+  min_entry_length: 100
