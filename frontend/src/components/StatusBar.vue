@@ -1,5 +1,10 @@
 <template>
   <footer class="status-bar">
+    <!-- 编译中状态 -->
+    <div v-if="status?.running" class="status-item compiling">
+      <span class="compile-indicator"></span>
+      <span>编译中...</span>
+    </div>
     <div class="status-item">
       <span>{{ graphStore.entryCount }} 条目</span>
     </div>
@@ -52,10 +57,50 @@ async function updateStatus() {
 
 onMounted(() => {
   updateStatus()
-  pollTimer = setInterval(updateStatus, 8000)
+  // 编译中时更频繁刷新
+  pollTimer = setInterval(() => {
+    updateStatus()
+  }, 3000)
 })
 
 onUnmounted(() => {
   clearInterval(pollTimer)
 })
 </script>
+
+<style scoped>
+.status-bar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 6px 16px;
+  background: var(--bg-secondary, #fff);
+  border-top: 1px solid var(--border, #e8e8e8);
+  font-size: 12px;
+  color: var(--text2, #888);
+}
+
+.status-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.status-item.compiling {
+  color: var(--accent, #1890ff);
+  font-weight: 500;
+}
+
+.compile-indicator {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent, #1890ff);
+  animation: pulse 1.5s infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+</style>
