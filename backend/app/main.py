@@ -7,6 +7,7 @@ Karpathy LLM Wiki V2 架构：
   .state/      → 编译状态、断点续做
   tools/       → CLI 工具（编译、搜索、问答、摄入）
 """
+import asyncio
 import logging
 import sys
 from contextlib import asynccontextmanager
@@ -25,52 +26,65 @@ sys.path.insert(0, str(ROOT))
 STATIC_DIR = Path(__file__).parent / "static"
 
 
-def create_app():
-    """创建 FastAPI 应用"""
-    @asynccontextmanager
-    async def lifespan(_app: FastAPI):
-        """应用生命周期管理"""
-        # Startup: 检查待编译文件，自动加入后台任务
-        from app.api.compile import check_and_start_compile
-        await check_and_start_compile()
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """应用生命周期管理 - 官方推荐方式"""
+    # ===== Startup: 应用启动前执行 =====
+    logging.info("[Lifespan] 应用启动中...")
 
-        yield
+    # 检查待编译文件，自动加入后台任务
+    raw_dir = ROOT / "raw"
+    if raw_dir.exists():
+        try:
+            from tools.state import StateManager
+            from app.api.compile import _compile_state, _run_compile
 
-        # Shutdown: 清理资源（如有需要）
-        pass
+            state = StateManager(str(ROOT / ".state"))
+            pending = state.get_unprocessed_files(str(raw_dir))
 
-    app = FastAPI(
-        title="LLM Wiki",
-        version="2.0.0",
-        description="LLM-powered Knowledge Base (Karpathy Style)",
-        lifespan=lifespan,
-    )
+            if pending:
+                logging.info(f"[Lifespan] 发现 {len(pending)} 个待编译文件，启动后台编译任务")
+                _compile_state["running"] = True
+                _compile_state["log"] = [f"🚀 启动时发现 {len(pending)} 个待编译文件"]
+                asyncio.create_task(_run_compile(full=False))
+        except Exception as e:
+            logging.error(f"[Lifespan] 检查待编译文件失败: {e}")
 
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=["*"],
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
+    yield  # 应用开始接收请求
 
-    # 安装日志处理器
-    from app.api.logs import install_ui_handler
-    install_ui_handler(level=logging.DEBUG)
-
-    # 注册 API 路由
-    from app.api import config_router, wiki_router, query_router, compile_router, logs_router, ingest_router
-
-    app.include_router(config_router, prefix="/api")
-    app.include_router(wiki_router, prefix="/api")
-    app.include_router(query_router, prefix="/api")
-    app.include_router(compile_router, prefix="/api")
-    app.include_router(logs_router, prefix="/api")
-    app.include_router(ingest_router, prefix="/api")
-
-    return app
+    # ===== Shutdown: 应用关闭时执行 =====
+    logging.info("[Lifespan] 应用关闭中...")
 
 
-app = create_app()
+# 创建 FastAPI 应用
+app = FastAPI(
+    title="LLM Wiki",
+    version="2.0.0",
+    description="LLM-powered Knowledge Base (Karpathy Style)",
+    lifespan=lifespan,
+)
+
+# 配置 CORS
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# 安装日志处理器
+from app.api.logs import install_ui_handler
+install_ui_handler(level=logging.DEBUG)
+
+# 注册 API 路由
+from app.api import config_router, wiki_router, query_router, compile_router, logs_router, ingest_router
+
+app.include_router(config_router, prefix="/api")
+app.include_router(wiki_router, prefix="/api")
+app.include_router(query_router, prefix="/api")
+app.include_router(compile_router, prefix="/api")
+app.include_router(logs_router, prefix="/api")
+app.include_router(ingest_router, prefix="/api")
 
 
 @app.get("/")
