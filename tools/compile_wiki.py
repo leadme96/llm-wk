@@ -169,10 +169,12 @@ def run_compile(
     """
     config = load_config(config_path)
     paths = config.get("paths", {})
-    raw_dir = paths.get("raw", "raw")
-    wiki_dir = paths.get("wiki", "wiki")
-    state_dir = paths.get("state", ".state")
-    templates_dir = paths.get("templates", "templates")
+    # 以 config.yaml 所在目录为基准，将相对路径转为绝对路径
+    config_root = Path(config_path).resolve().parent
+    raw_dir = str(config_root / paths.get("raw", "raw"))
+    wiki_dir = str(config_root / paths.get("wiki", "wiki"))
+    state_dir = str(config_root / paths.get("state", ".state"))
+    templates_dir = str(config_root / paths.get("templates", "templates"))
 
     state = StateManager(state_dir)
     template = load_template(templates_dir, "compile.txt")
