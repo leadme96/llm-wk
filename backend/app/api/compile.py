@@ -39,11 +39,19 @@ async def compile_status():
         except Exception:
             pass
 
+    # 编译中时用实时进度，否则 total = pending
+    if _compile_state["running"]:
+        total = _compile_state["total"]
+        completed = _compile_state["completed"]
+    else:
+        total = pending
+        completed = 0
+
     return {
         "running": _compile_state["running"],
         "files_pending": pending,
-        "total": _compile_state["total"],
-        "completed": _compile_state["completed"],
+        "total": total,
+        "completed": completed,
     }
 
 
