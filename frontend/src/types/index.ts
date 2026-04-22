@@ -60,8 +60,7 @@ export interface AskResponse {
 
 export interface CompileStatus {
   running: boolean
-  is_compiling: boolean
-  last_run: string | null
   files_pending: number
-  cost_total_usd: number
+  total: number
+  completed: number
 }

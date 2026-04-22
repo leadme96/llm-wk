@@ -1,24 +1,25 @@
 <template>
   <footer class="status-bar">
-    <!-- 编译中状态 -->
-    <div v-if="status?.running" class="status-item compiling">
-      <span class="compile-indicator"></span>
-      <span>编译中...</span>
+    <!-- 后台任务队列 -->
+    <div v-if="hasTasks" class="task-queue">
+      <div class="task-progress">
+        <div class="progress-bar">
+          <div
+            class="progress-fill"
+            :style="{ width: progressPercent + '%' }"
+          ></div>
+        </div>
+        <span class="progress-text">
+          {{ status?.running ? '编译中' : '待编译' }} {{ status?.completed }}/{{ status?.total }}
+        </span>
+      </div>
     </div>
+
     <div class="status-item">
       <span>{{ graphStore.entryCount }} 条目</span>
     </div>
     <div class="status-item">
       <span>{{ graphStore.answerCount }} 个答案</span>
-    </div>
-    <div class="status-item">
-      <span>{{ pendingText }}</span>
-    </div>
-    <div class="status-item" v-if="status?.last_run">
-      <span>上次编译 {{ timeAgo(status.last_run) }}</span>
-    </div>
-    <div class="status-item" v-if="status?.cost_total_usd">
-      <span>累计 ${{ status.cost_total_usd.toFixed(4) }}</span>
     </div>
   </footer>
 </template>
@@ -33,19 +34,15 @@ const graphStore = useGraphStore()
 const status = ref<CompileStatus | null>(null)
 let pollTimer: ReturnType<typeof setInterval>
 
-const pendingText = computed(() => {
-  if (!status.value) return ''
-  return status.value.files_pending > 0
-    ? `待编译 ${status.value.files_pending}`
-    : '已同步'
+const hasTasks = computed(() => {
+  if (!status.value) return false
+  return status.value.files_pending > 0 || status.value.running
 })
 
-function timeAgo(isoStr: string): string {
-  const diff = Math.floor((Date.now() - new Date(isoStr).getTime()) / 1000)
-  if (diff < 60) return `${diff}秒前`
-  if (diff < 3600) return `${Math.floor(diff / 60)}分钟前`
-  return `${Math.floor(diff / 3600)}小时前`
-}
+const progressPercent = computed(() => {
+  if (!status.value || status.value.total === 0) return 0
+  return Math.round((status.value.completed / status.value.total) * 100)
+})
 
 async function updateStatus() {
   try {
@@ -57,10 +54,7 @@ async function updateStatus() {
 
 onMounted(() => {
   updateStatus()
-  // 编译中时更频繁刷新
-  pollTimer = setInterval(() => {
-    updateStatus()
-  }, 3000)
+  pollTimer = setInterval(updateStatus, 2000)
 })
 
 onUnmounted(() => {
@@ -86,21 +80,35 @@ onUnmounted(() => {
   gap: 4px;
 }
 
-.status-item.compiling {
-  color: var(--accent, #1890ff);
-  font-weight: 500;
+.task-queue {
+  flex: 1;
+  max-width: 300px;
 }
 
-.compile-indicator {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
+.task-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.progress-bar {
+  flex: 1;
+  height: 6px;
+  background: var(--bg1, #f0f0f0);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
   background: var(--accent, #1890ff);
-  animation: pulse 1.5s infinite;
+  border-radius: 3px;
+  transition: width 0.3s ease;
 }
 
-@keyframes pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.4; }
+.progress-text {
+  font-size: 11px;
+  color: var(--text2, #888);
+  white-space: nowrap;
 }
 </style>

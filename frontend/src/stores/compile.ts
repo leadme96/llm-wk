@@ -23,7 +23,7 @@ export const useCompileStore = defineStore('compile', () => {
   async function loadStatus() {
     try {
       const status = await getCompileStatus()
-      isCompiling.value = status.is_compiling
+      isCompiling.value = status.running
     } catch (e) {
       console.error('Failed to load compile status:', e)
     }

@@ -20,21 +20,14 @@ _compile_state = {
     "running": False,
     "last_run": None,
     "log": [],
+    "total": 0,
+    "completed": 0,
 }
 
 
 @router.get("/compile/status")
 async def compile_status():
     """返回编译状态"""
-    state_file = ROOT / ".state" / "processed_files.json"
-    processed_count = 0
-    if state_file.exists():
-        try:
-            data = json.loads(state_file.read_text(encoding="utf-8"))
-            processed_count = len(data)
-        except Exception:
-            pass
-
     # 统计待编译
     pending = 0
     raw_dir = ROOT / "raw"
@@ -46,23 +39,11 @@ async def compile_status():
         except Exception:
             pass
 
-    # 读取累计花费
-    cost_total = 0.0
-    checkpoint_file = ROOT / ".state" / "checkpoints.json"
-    if checkpoint_file.exists():
-        try:
-            ckpt = json.loads(checkpoint_file.read_text(encoding="utf-8"))
-            if isinstance(ckpt, dict):
-                last = ckpt.get("last_compile", {})
-                cost_total = last.get("cost_usd", 0.0)
-        except Exception:
-            pass
-
     return {
         "running": _compile_state["running"],
-        "last_run": _compile_state["last_run"],
         "files_pending": pending,
-        "cost_total_usd": cost_total,
+        "total": _compile_state["total"],
+        "completed": _compile_state["completed"],
     }
 
 
@@ -89,8 +70,19 @@ async def _run_compile(full: bool = False):
 
         def progress_callback(msg: str, data: dict):
             _compile_state["log"].append(msg)
+            if data.get("status") == "ok":
+                _compile_state["completed"] += 1
             if len(_compile_state["log"]) > 200:
                 _compile_state["log"] = _compile_state["log"][-200:]
+
+        # 先统计待编译数量
+        raw_dir = ROOT / "raw"
+        if raw_dir.exists():
+            from tools.state import StateManager
+            state = StateManager(str(ROOT / ".state"))
+            pending = state.get_unprocessed_files(str(raw_dir))
+            _compile_state["total"] = len(pending)
+            _compile_state["completed"] = 0
 
         result = await asyncio.to_thread(
             run_compile,
