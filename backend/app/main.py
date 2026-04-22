@@ -7,7 +7,6 @@ Karpathy LLM Wiki V2 架构：
   .state/      → 编译状态、断点续做
   tools/       → CLI 工具（编译、搜索、问答、摄入）
 """
-import asyncio
 import logging
 import sys
 from contextlib import asynccontextmanager
@@ -25,27 +24,17 @@ sys.path.insert(0, str(ROOT))
 # 静态文件目录
 STATIC_DIR = Path(__file__).parent / "static"
 
+# 启动检查函数引用
+_startup_check = None
+
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(_app: FastAPI):
     """应用生命周期管理"""
     # Startup: 检查待编译文件，自动加入后台任务
-    raw_dir = ROOT / "raw"
-    if raw_dir.exists():
-        try:
-            from tools.state import StateManager
-            from app.api.compile import _compile_state, _run_compile
-
-            state = StateManager(str(ROOT / ".state"))
-            pending = state.get_unprocessed_files(str(raw_dir))
-
-            if pending:
-                logging.info(f"[Startup] 发现 {len(pending)} 个待编译文件，启动后台编译任务")
-                _compile_state["running"] = True
-                _compile_state["log"] = [f"🚀 启动时发现 {len(pending)} 个待编译文件"]
-                asyncio.create_task(_run_compile(full=False))
-        except Exception as e:
-            logging.error(f"[Startup] 检查待编译文件失败: {e}")
+    global _startup_check
+    if _startup_check is not None:
+        await _startup_check()
 
     yield
 
@@ -80,6 +69,10 @@ app.include_router(query_router, prefix="/api")
 app.include_router(compile_router, prefix="/api")
 app.include_router(logs_router, prefix="/api")
 app.include_router(ingest_router, prefix="/api")
+
+# 路由注册后，初始化启动检查函数
+from app.api.compile import check_and_start_compile
+_startup_check = check_and_start_compile
 
 
 @app.get("/")

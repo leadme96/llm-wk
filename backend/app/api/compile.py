@@ -1,6 +1,7 @@
 """编译 API — 调用 compile_wiki.py，SSE 推送进度"""
 import asyncio
 import json
+import logging
 import sys
 import time
 from pathlib import Path
@@ -20,6 +21,34 @@ _compile_state = {
     "last_run": None,
     "log": [],
 }
+
+
+async def check_and_start_compile():
+    """检查待编译文件并启动编译（供 startup 调用）"""
+    import asyncio
+
+    logging.info("[Startup] check_and_start_compile() 被调用")
+
+    raw_dir = ROOT / "raw"
+    if not raw_dir.exists():
+        logging.info("[Startup] raw 目录不存在")
+        return
+
+    try:
+        from tools.state import StateManager
+
+        state = StateManager(str(ROOT / ".state"))
+        pending = state.get_unprocessed_files(str(raw_dir))
+
+        logging.info(f"[Startup] 发现 {len(pending)} 个待编译文件")
+
+        if pending:
+            _compile_state["running"] = True
+            _compile_state["log"] = [f"🚀 启动时发现 {len(pending)} 个待编译文件"]
+            logging.info(f"[Startup] 启动后台编译任务")
+            asyncio.create_task(_run_compile(full=False))
+    except Exception as e:
+        logging.error(f"[Startup] 检查待编译文件失败: {e}")
 
 
 @router.get("/compile/status")
