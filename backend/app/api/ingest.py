@@ -1,4 +1,4 @@
-"""Ingest API — PDF 上传、Stub 填充"""
+"""Ingest API — PDF 上传、网页抓取、Stub 填充"""
 import asyncio
 import logging
 import sys
@@ -16,6 +16,38 @@ sys.path.insert(0, str(ROOT))
 router = APIRouter(tags=["ingest"])
 
 
+@router.post("/clip")
+async def clip_url(url: str = Form(...)):
+    """
+    抓取网页 URL 并保存到 raw/articles/。
+
+    使用 markitdown 将网页内容转换为 Markdown。
+    """
+    # 校验 URL
+    if not url or not url.startswith(('http://', 'https://')):
+        raise HTTPException(400, "无效的 URL")
+
+    try:
+        from tools.clip import run_clip
+
+        result = await asyncio.to_thread(run_clip, url)
+
+        if not result.get("success"):
+            raise HTTPException(500, result.get("error", "抓取失败"))
+
+        return {
+            "ok": True,
+            "filename": result["filename"],
+            "title": result["title"],
+            "chars": result["chars"],
+            "filepath": result["filepath"],
+        }
+
+    except Exception as e:
+        logger.error(f"Clip URL failed: {e}")
+        raise HTTPException(500, str(e))
+
+
 @router.post("/pdf/upload")
 async def upload_pdf(
     file: UploadFile = File(...),
@@ -24,6 +56,7 @@ async def upload_pdf(
     """
     上传 PDF 文件并转换为 Markdown。
 
+    使用 markitdown 将 PDF 内容转换为 Markdown。
     文件会被保存到 raw/articles/ 目录。
     """
     if not file.filename or not file.filename.lower().endswith(".pdf"):
@@ -42,29 +75,22 @@ async def upload_pdf(
     try:
         temp_path.write_bytes(content)
 
-        # 调用 pdf_to_md 工具
-        from tools.pdf_to_md import run_pdf_to_md
+        # 使用 markitdown 转换
+        from tools.clip import run_clip_file
 
-        result = await asyncio.to_thread(
-            run_pdf_to_md,
-            pdf_path=str(temp_path),
-            save=save_to_raw,
-        )
+        result = await asyncio.to_thread(run_clip_file, str(temp_path))
 
-        if not result["success"]:
-            raise HTTPException(400, result["error"])
+        if not result.get("success"):
+            raise HTTPException(400, result.get("error", "转换失败"))
 
         return {
             "ok": True,
-            "filename": file.filename,
+            "filename": result["filename"],
             "title": result["title"],
-            "pages": result["pages"],
             "chars": result["chars"],
-            "saved_path": result.get("saved_path"),
+            "saved_path": result["filepath"],
         }
 
-    except ImportError:
-        raise HTTPException(500, "PyMuPDF 未安装")
     except Exception as e:
         logger.error(f"PDF upload failed: {e}")
         raise HTTPException(500, str(e))

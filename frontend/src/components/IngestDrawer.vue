@@ -26,28 +26,7 @@
             rows="5"
           ></textarea>
           <button class="btn btn-primary" @click="fetchUrls" :disabled="loading">
-            {{ loading ? '抓取中...' : '抓取并编译' }}
-          </button>
-        </div>
-
-        <!-- Video Tab -->
-        <div v-if="activeTab === 'video'" class="tab-content">
-          <input
-            v-model="videoUrl"
-            type="text"
-            placeholder="视频 URL（支持 B站/YouTube）"
-          />
-          <div class="form-row">
-            <label>字幕语言</label>
-            <select v-model="subtitleLang">
-              <option value="zh">中文</option>
-              <option value="en">英文</option>
-              <option value="auto">自动</option>
-            </select>
-          </div>
-          <p class="hint">视频字幕提取功能需要安装 yt-dlp 和 Whisper</p>
-          <button class="btn btn-primary" @click="fetchVideo" :disabled="loading">
-            {{ loading ? '提取中...' : '提取字幕' }}
+            {{ loading ? '抓取中...' : '抓取网页' }}
           </button>
         </div>
 
@@ -70,7 +49,7 @@
             @click="uploadPdf"
             :disabled="!selectedFile || uploading"
           >
-            {{ uploading ? `上传中 ${progress}%` : '上传并编译' }}
+            {{ uploading ? `上传中 ${progress}%` : '上传 PDF' }}
           </button>
         </div>
 
@@ -99,7 +78,6 @@ const emit = defineEmits<{
 
 const tabs = [
   { id: 'url', label: '网页URL' },
-  { id: 'video', label: '视频字幕' },
   { id: 'pdf', label: '上传PDF' },
 ]
 
@@ -109,10 +87,6 @@ const compileLog = ref<{ type: string; message: string }[]>([])
 
 // URL state
 const urls = ref('')
-
-// Video state
-const videoUrl = ref('')
-const subtitleLang = ref('auto')
 
 // PDF state
 const selectedFile = ref<File | null>(null)
@@ -131,21 +105,30 @@ async function fetchUrls() {
 
   for (const url of urlList) {
     compileLog.value.push({ type: 'info', message: `抓取 ${url}...` })
-    // TODO: Implement URL fetch API
-    compileLog.value.push({ type: 'success', message: `完成` })
+
+    try {
+      const formData = new FormData()
+      formData.append('url', url)
+
+      const response = await fetch('/api/clip', {
+        method: 'POST',
+        body: formData,
+      })
+
+      if (!response.ok) {
+        const error = await response.json()
+        throw new Error(error.detail || '抓取失败')
+      }
+
+      const result = await response.json()
+      compileLog.value.push({
+        type: 'success',
+        message: `✓ ${result.filename} (${result.chars} 字符)`,
+      })
+    } catch (e: any) {
+      compileLog.value.push({ type: 'error', message: `✗ ${e.message}` })
+    }
   }
-
-  loading.value = false
-}
-
-async function fetchVideo() {
-  if (!videoUrl.value.trim()) return
-
-  loading.value = true
-  compileLog.value = [{ type: 'info', message: '提取视频字幕...' }]
-
-  // TODO: Implement video subtitle extraction
-  compileLog.value.push({ type: 'error', message: '视频字幕提取功能暂未实现' })
 
   loading.value = false
 }
@@ -176,9 +159,7 @@ async function uploadPdf() {
   const result = await upload(selectedFile.value)
 
   if (result.success) {
-    compileLog.value.push({ type: 'success', message: `上传成功: ${result.filename}` })
-    compileLog.value.push({ type: 'info', message: '编译中...' })
-    // TODO: Trigger compile
+    compileLog.value.push({ type: 'success', message: `✓ ${result.filename}` })
   } else {
     compileLog.value.push({ type: 'error', message: result.error || '上传失败' })
   }
@@ -281,26 +262,6 @@ select {
 
 textarea {
   resize: vertical;
-}
-
-.form-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.form-row label {
-  font-size: 14px;
-  color: var(--text2);
-}
-
-.form-row select {
-  width: auto;
-}
-
-.hint {
-  font-size: 12px;
-  color: var(--text3);
 }
 
 .drop-zone {
