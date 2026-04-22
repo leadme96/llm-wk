@@ -7,6 +7,7 @@ Karpathy LLM Wiki V2 架构：
   .state/      → 编译状态、断点续做
   tools/       → CLI 工具（编译、搜索、问答、摄入）
 """
+import asyncio
 import logging
 import sys
 from pathlib import Path
@@ -50,6 +51,29 @@ app.include_router(query_router, prefix="/api")
 app.include_router(compile_router, prefix="/api")
 app.include_router(logs_router, prefix="/api")
 app.include_router(ingest_router, prefix="/api")
+
+
+@app.on_event("startup")
+async def startup_event():
+    """启动时检查待编译文件，自动加入后台任务"""
+    from app.api.compile import _compile_state, _run_compile
+
+    raw_dir = ROOT / "raw"
+    if not raw_dir.exists():
+        return
+
+    try:
+        from tools.state import StateManager
+        state = StateManager(str(ROOT / ".state"))
+        pending = state.get_unprocessed_files(str(raw_dir))
+
+        if pending:
+            logging.info(f"[Startup] 发现 {len(pending)} 个待编译文件，启动后台编译任务")
+            _compile_state["running"] = True
+            _compile_state["log"] = [f"🚀 启动时发现 {len(pending)} 个待编译文件"]
+            asyncio.create_task(_run_compile(full=False))
+    except Exception as e:
+        logging.error(f"[Startup] 检查待编译文件失败: {e}")
 
 
 @app.get("/")

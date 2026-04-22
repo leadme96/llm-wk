@@ -7,6 +7,24 @@
       </div>
 
       <div class="drawer-body">
+        <!-- 后台任务状态 -->
+        <div v-if="compileStatus.running" class="task-status running">
+          <div class="status-header">
+            <span class="status-icon">🔄</span>
+            <span>后台编译进行中...</span>
+          </div>
+          <div class="status-detail">
+            <span>待编译: {{ compileStatus.pending }} 个文件</span>
+          </div>
+        </div>
+        <div v-else-if="compileStatus.pending > 0" class="task-status pending">
+          <div class="status-header">
+            <span class="status-icon">📋</span>
+            <span>有 {{ compileStatus.pending }} 个文件待编译</span>
+          </div>
+          <button class="btn btn-sm" @click="startCompile">开始编译</button>
+        </div>
+
         <div class="form-group">
           <label>主题关键词</label>
           <input
@@ -72,7 +90,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { marked } from 'marked'
 
 const emit = defineEmits<{
@@ -87,13 +105,58 @@ const stubs = ref<string[]>([])
 const loadingStubs = ref(false)
 const fillingStubs = ref(false)
 
+// 后台任务状态
+const compileStatus = ref({
+  running: false,
+  pending: 0,
+  lastRun: null as string | null,
+})
+let statusInterval: ReturnType<typeof setInterval> | null = null
+
 const resultHtml = computed(() => {
   return marked(result.value) as string
 })
 
 onMounted(async () => {
   await loadStubs()
+  await checkCompileStatus()
+  // 定时检查任务进度（每 5 秒）
+  statusInterval = setInterval(checkCompileStatus, 5000)
 })
+
+onUnmounted(() => {
+  if (statusInterval) {
+    clearInterval(statusInterval)
+  }
+})
+
+async function checkCompileStatus() {
+  try {
+    const res = await fetch('/api/compile/status')
+    const data = await res.json()
+    compileStatus.value = {
+      running: data.running || false,
+      pending: data.files_pending || 0,
+      lastRun: data.last_run || null,
+    }
+  } catch (e) {
+    console.error('Failed to check compile status:', e)
+  }
+}
+
+async function startCompile() {
+  try {
+    await fetch('/api/compile', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'incremental' }),
+    })
+    // 立即刷新状态
+    await checkCompileStatus()
+  } catch (e) {
+    console.error('Failed to start compile:', e)
+  }
+}
 
 async function loadStubs() {
   loadingStubs.value = true
@@ -293,5 +356,47 @@ async function fillAllStubs() {
   color: var(--text2);
   text-align: center;
   padding: 12px;
+}
+
+.task-status {
+  padding: 12px 16px;
+  border-radius: 8px;
+  margin-bottom: 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.task-status.running {
+  background: linear-gradient(135deg, #e6f7ff 0%, #f0f5ff 100%);
+  border: 1px solid #91d5ff;
+}
+
+.task-status.pending {
+  background: #fffbe6;
+  border: 1px solid #ffe58f;
+}
+
+.status-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.status-icon {
+  font-size: 16px;
+}
+
+.status-detail {
+  font-size: 12px;
+  color: var(--text2);
+  margin-top: 4px;
+}
+
+.btn-sm {
+  padding: 4px 12px;
+  font-size: 12px;
 }
 </style>
