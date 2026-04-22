@@ -1,17 +1,9 @@
 <template>
   <footer class="status-bar">
-    <!-- 后台任务进度 -->
-    <div v-if="hasTasks" class="task-queue">
-      <div class="progress-bar">
-        <div
-          class="progress-fill"
-          :class="{ animating: running }"
-          :style="{ width: progressPercent + '%' }"
-        ></div>
-      </div>
-      <span class="progress-text">
-        {{ running ? '编译中' : '待编译' }} {{ completed }}/{{ total }}
-      </span>
+    <!-- 后台任务状态 -->
+    <div v-if="hasTasks" class="task-status" :class="{ compiling: running }">
+      <span class="status-dot"></span>
+      <span>{{ running ? `编译中 ${completed}/${total}` : `待编译 ${total}` }}</span>
     </div>
 
     <div class="status-item">
@@ -38,11 +30,6 @@ let pollTimer: ReturnType<typeof setInterval> | null = null
 
 const hasTasks = computed(() => {
   return running.value || total.value > 0
-})
-
-const progressPercent = computed(() => {
-  if (total.value === 0) return 0
-  return Math.round((completed.value / total.value) * 100)
 })
 
 async function loadStatus() {
@@ -73,18 +60,16 @@ function connectSSE() {
         completed.value = data.completed
       } else if (data.type === 'done') {
         running.value = false
-        // 编译完成，延迟清除
         setTimeout(() => {
           total.value = 0
           completed.value = 0
         }, 2000)
         eventSource?.close()
         eventSource = null
-        // 恢复轮询
         startPolling()
       }
     } catch (e) {
-      // ignore parse errors
+      // ignore
     }
   }
 
@@ -98,7 +83,6 @@ function startPolling() {
   if (pollTimer) clearInterval(pollTimer)
   pollTimer = setInterval(async () => {
     await loadStatus()
-    // 检测到编译开始，切换到 SSE
     if (running.value) {
       if (pollTimer) clearInterval(pollTimer)
       connectSSE()
@@ -139,49 +123,38 @@ onUnmounted(() => {
   gap: 4px;
 }
 
-.task-queue {
+.task-status {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex: 1;
-  max-width: 280px;
-}
-
-.progress-bar {
-  flex: 1;
-  height: 8px;
-  background: var(--bg1, #f0f0f0);
-  border-radius: 4px;
-  overflow: hidden;
-}
-
-.progress-fill {
-  height: 100%;
-  background: var(--accent, #1890ff);
-  border-radius: 4px;
-  transition: width 0.4s ease;
-  min-width: 0;
-}
-
-.progress-fill.animating {
-  background: linear-gradient(
-    90deg,
-    var(--accent, #1890ff) 0%,
-    #69c0ff 50%,
-    var(--accent, #1890ff) 100%
-  );
-  background-size: 200% 100%;
-  animation: shimmer 2s infinite;
-}
-
-@keyframes shimmer {
-  0% { background-position: 200% 0; }
-  100% { background-position: -200% 0; }
-}
-
-.progress-text {
+  gap: 6px;
+  padding: 2px 10px;
+  background: #fffbe6;
+  border: 1px solid #ffe58f;
+  border-radius: 12px;
   font-size: 11px;
-  color: var(--text2, #888);
-  white-space: nowrap;
+  color: #d48806;
+}
+
+.task-status.compiling {
+  background: #e6f7ff;
+  border-color: #91d5ff;
+  color: #1890ff;
+}
+
+.status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #faad14;
+}
+
+.task-status.compiling .status-dot {
+  background: #1890ff;
+  animation: pulse 1.5s infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
 }
 </style>
