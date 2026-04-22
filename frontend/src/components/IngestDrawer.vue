@@ -49,12 +49,16 @@
             @click="uploadPdf"
             :disabled="!selectedFile || uploading"
           >
-            {{ uploading ? `上传中 ${progress}%` : '上传 PDF' }}
+            {{ uploading ? '上传中...' : '上传 PDF' }}
           </button>
         </div>
 
         <!-- Compile Log -->
         <div v-if="compileLog.length" class="compile-log">
+          <div class="log-header">
+            <span>执行日志</span>
+            <span v-if="isCompiling" class="compiling-badge">编译中...</span>
+          </div>
           <div
             v-for="(log, i) in compileLog"
             :key="i"
@@ -69,8 +73,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
-import { useFileUpload } from '@/composables'
+import { ref, onUnmounted } from 'vue'
 
 const emit = defineEmits<{
   close: []
@@ -84,6 +87,8 @@ const tabs = [
 const activeTab = ref('url')
 const loading = ref(false)
 const compileLog = ref<{ type: string; message: string }[]>([])
+const isCompiling = ref(false)
+let eventSource: EventSource | null = null
 
 // URL state
 const urls = ref('')
@@ -91,9 +96,46 @@ const urls = ref('')
 // PDF state
 const selectedFile = ref<File | null>(null)
 const isDragging = ref(false)
-const { isUploading: uploading, progress, upload } = useFileUpload('/api/pdf/upload', {
-  accept: '.pdf',
-  maxSizeMB: 50,
+const uploading = ref(false)
+
+// SSE 连接编译进度
+function connectCompileStream() {
+  if (eventSource) {
+    eventSource.close()
+  }
+
+  eventSource = new EventSource('/api/compile/stream')
+
+  eventSource.onmessage = (event) => {
+    try {
+      const data = JSON.parse(event.data)
+
+      if (data.type === 'log') {
+        const msgType = data.line.startsWith('✓') ? 'success'
+          : data.line.startsWith('✗') ? 'error'
+          : 'info'
+        compileLog.value.push({ type: msgType, message: data.line })
+      } else if (data.type === 'done') {
+        isCompiling.value = false
+        eventSource?.close()
+        eventSource = null
+      }
+    } catch (e) {
+      // ignore parse errors
+    }
+  }
+
+  eventSource.onerror = () => {
+    isCompiling.value = false
+    eventSource?.close()
+    eventSource = null
+  }
+}
+
+onUnmounted(() => {
+  if (eventSource) {
+    eventSource.close()
+  }
 })
 
 async function fetchUrls() {
@@ -109,6 +151,7 @@ async function fetchUrls() {
     try {
       const formData = new FormData()
       formData.append('url', url)
+      formData.append('auto_compile', 'true')
 
       const response = await fetch('/api/clip', {
         method: 'POST',
@@ -125,6 +168,13 @@ async function fetchUrls() {
         type: 'success',
         message: `✓ ${result.filename} (${result.chars} 字符)`,
       })
+
+      // 如果触发了编译，连接 SSE 流
+      if (result.compiling) {
+        isCompiling.value = true
+        compileLog.value.push({ type: 'info', message: '🔄 开始编译...' })
+        connectCompileStream()
+      }
     } catch (e: any) {
       compileLog.value.push({ type: 'error', message: `✗ ${e.message}` })
     }
@@ -156,12 +206,36 @@ async function uploadPdf() {
 
   compileLog.value = [{ type: 'info', message: '上传 PDF...' }]
 
-  const result = await upload(selectedFile.value)
+  // 使用 fetch 以便添加 auto_compile 参数
+  const formData = new FormData()
+  formData.append('file', selectedFile.value)
+  formData.append('auto_compile', 'true')
 
-  if (result.success) {
-    compileLog.value.push({ type: 'success', message: `✓ ${result.filename}` })
-  } else {
-    compileLog.value.push({ type: 'error', message: result.error || '上传失败' })
+  try {
+    const response = await fetch('/api/pdf/upload', {
+      method: 'POST',
+      body: formData,
+    })
+
+    if (!response.ok) {
+      const error = await response.json()
+      throw new Error(error.detail || '上传失败')
+    }
+
+    const result = await response.json()
+    compileLog.value.push({
+      type: 'success',
+      message: `✓ ${result.filename} (${result.chars} 字符)`,
+    })
+
+    // 如果触发了编译，连接 SSE 流
+    if (result.compiling) {
+      isCompiling.value = true
+      compileLog.value.push({ type: 'info', message: '🔄 开始编译...' })
+      connectCompileStream()
+    }
+  } catch (e: any) {
+    compileLog.value.push({ type: 'error', message: `✗ ${e.message}` })
   }
 }
 </script>
@@ -302,6 +376,30 @@ textarea {
   border-radius: 6px;
   font-size: 13px;
   font-family: monospace;
+}
+
+.log-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+  font-weight: 500;
+}
+
+.compiling-badge {
+  background: var(--accent);
+  color: white;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  animation: pulse 1.5s infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.6; }
 }
 
 .log-item {

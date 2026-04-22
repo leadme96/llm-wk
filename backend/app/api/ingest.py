@@ -2,6 +2,7 @@
 import asyncio
 import logging
 import sys
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -15,13 +16,17 @@ sys.path.insert(0, str(ROOT))
 
 router = APIRouter(tags=["ingest"])
 
+# 导入编译状态（与 compile.py 共享）
+from app.api.compile import _compile_state, _run_compile
+
 
 @router.post("/clip")
-async def clip_url(url: str = Form(...)):
+async def clip_url(url: str = Form(...), auto_compile: bool = Form(True)):
     """
     抓取网页 URL 并保存到 raw/articles/。
 
     使用 markitdown 将网页内容转换为 Markdown。
+    auto_compile: 抓取成功后自动触发编译（默认 True）
     """
     # 校验 URL
     if not url or not url.startswith(('http://', 'https://')):
@@ -35,12 +40,20 @@ async def clip_url(url: str = Form(...)):
         if not result.get("success"):
             raise HTTPException(500, result.get("error", "抓取失败"))
 
+        # 自动触发编译
+        if auto_compile and not _compile_state["running"]:
+            _compile_state["running"] = True
+            _compile_state["log"] = [f"📥 新内容已摄入: {result['filename']}"]
+            asyncio.create_task(_run_compile(full=False))
+            logger.info(f"Auto-compile triggered after clip: {result['filename']}")
+
         return {
             "ok": True,
             "filename": result["filename"],
             "title": result["title"],
             "chars": result["chars"],
             "filepath": result["filepath"],
+            "compiling": auto_compile and not _compile_state.get("was_running", False),
         }
 
     except Exception as e:
@@ -52,12 +65,14 @@ async def clip_url(url: str = Form(...)):
 async def upload_pdf(
     file: UploadFile = File(...),
     save_to_raw: bool = Form(True),
+    auto_compile: bool = Form(True),
 ):
     """
     上传 PDF 文件并转换为 Markdown。
 
     使用 markitdown 将 PDF 内容转换为 Markdown。
     文件会被保存到 raw/articles/ 目录。
+    auto_compile: 上传成功后自动触发编译（默认 True）
     """
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(400, "请上传 PDF 文件")
@@ -83,12 +98,20 @@ async def upload_pdf(
         if not result.get("success"):
             raise HTTPException(400, result.get("error", "转换失败"))
 
+        # 自动触发编译
+        if auto_compile and not _compile_state["running"]:
+            _compile_state["running"] = True
+            _compile_state["log"] = [f"📥 新内容已摄入: {result['filename']}"]
+            asyncio.create_task(_run_compile(full=False))
+            logger.info(f"Auto-compile triggered after PDF upload: {result['filename']}")
+
         return {
             "ok": True,
             "filename": result["filename"],
             "title": result["title"],
             "chars": result["chars"],
             "saved_path": result["filepath"],
+            "compiling": auto_compile and not _compile_state.get("was_running", False),
         }
 
     except Exception as e:
