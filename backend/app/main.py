@@ -30,26 +30,43 @@ STATIC_DIR = Path(__file__).parent / "static"
 async def lifespan(app: FastAPI):
     """应用生命周期管理 - 官方推荐方式"""
     # ===== Startup: 应用启动前执行 =====
-    logging.info("[Lifespan] 应用启动中...")
+    print("=" * 60)
+    print("[Lifespan] 应用启动中...")
+    print(f"[Lifespan] ROOT = {ROOT}")
+    logging.info("[Lifespan] ========== 应用启动中 ==========")
+    logging.info(f"[Lifespan] ROOT = {ROOT}")
 
     # 检查待编译文件，自动加入后台任务
     raw_dir = ROOT / "raw"
+    print(f"[Lifespan] raw_dir = {raw_dir}, exists = {raw_dir.exists()}")
+    logging.info(f"[Lifespan] raw_dir = {raw_dir}, exists = {raw_dir.exists()}")
+
     if raw_dir.exists():
         try:
             from tools.state import StateManager
             from app.api.compile import _compile_state, _run_compile
 
-            state = StateManager(str(ROOT / ".state"))
+            state_dir = str(ROOT / ".state")
+            print(f"[Lifespan] state_dir = {state_dir}")
+            state = StateManager(state_dir)
             pending = state.get_unprocessed_files(str(raw_dir))
 
+            print(f"[Lifespan] 发现 {len(pending)} 个待编译文件")
+            logging.info(f"[Lifespan] 发现 {len(pending)} 个待编译文件")
+
             if pending:
-                logging.info(f"[Lifespan] 发现 {len(pending)} 个待编译文件，启动后台编译任务")
+                print(f"[Lifespan] 启动后台编译任务...")
+                logging.info(f"[Lifespan] 启动后台编译任务...")
                 _compile_state["running"] = True
                 _compile_state["log"] = [f"🚀 启动时发现 {len(pending)} 个待编译文件"]
-                asyncio.create_task(_run_compile(full=False))
+                task = asyncio.create_task(_run_compile(full=False))
+                print(f"[Lifespan] 后台任务已创建: {task}")
+                logging.info(f"[Lifespan] 后台任务已创建: {task}")
         except Exception as e:
-            logging.error(f"[Lifespan] 检查待编译文件失败: {e}")
+            print(f"[Lifespan] 检查待编译文件失败: {e}")
+            logging.error(f"[Lifespan] 检查待编译文件失败: {e}", exc_info=True)
 
+    print("=" * 60)
     yield  # 应用开始接收请求
 
     # ===== Shutdown: 应用关闭时执行 =====
