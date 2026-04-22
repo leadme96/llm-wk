@@ -95,6 +95,7 @@ async def _run_compile(full: bool = False):
         result = await asyncio.to_thread(
             run_compile,
             full=full,
+            config_path=str(ROOT / "config.yaml"),
             progress_callback=progress_callback,
         )
 
