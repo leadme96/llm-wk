@@ -77,7 +77,7 @@ from app.api.logs import install_ui_handler
 install_ui_handler(level=logging.DEBUG)
 
 # 注册 API 路由
-from app.api import config_router, wiki_router, query_router, compile_router, logs_router, ingest_router, chat_router, confidence_router
+from app.api import config_router, wiki_router, query_router, compile_router, logs_router, ingest_router, chat_router, confidence_router, graph_router
 
 app.include_router(config_router, prefix="/api")
 app.include_router(wiki_router, prefix="/api")
@@ -87,6 +87,7 @@ app.include_router(logs_router, prefix="/api")
 app.include_router(ingest_router, prefix="/api")
 app.include_router(chat_router, prefix="/api")
 app.include_router(confidence_router, prefix="/api")
+app.include_router(graph_router, prefix="/api")
 
 
 @app.get("/")
