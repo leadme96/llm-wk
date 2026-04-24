@@ -21,6 +21,81 @@ def _load_config() -> dict:
     return {}
 
 
+def _get_entry_layer(entry_name: str) -> int:
+    """
+    获取条目的记忆层级优先级。
+
+    Returns:
+        层级优先级数字（越小越优先）：
+        - working: 0
+        - episodic: 1
+        - core: 2
+        - tier1: 3
+        - tier2: 4
+        - tier3: 5
+        - default: 6
+    """
+    from tools.memory_manager import MemoryManager
+
+    try:
+        manager = MemoryManager()
+        layer = manager.get_layer(entry_name)
+
+        layer_priority = {
+            "working": 0,
+            "episodic": 1,
+            "core": 2,
+            "tier1": 3,
+            "tier2": 4,
+            "tier3": 5,
+        }
+        return layer_priority.get(layer, 6)
+    except Exception:
+        return 6
+
+
+def _get_entry_confidence(entry_name: str) -> float:
+    """获取条目的置信度"""
+    entry_path = WIKI_DIR / f"{entry_name}.md"
+    if not entry_path.exists():
+        return 0.5
+
+    try:
+        content = entry_path.read_text(encoding="utf-8", errors="ignore")
+        fm_match = re.match(r'^---\n(.*?)\n---\n', content, re.DOTALL)
+        if fm_match:
+            frontmatter = yaml.safe_load(fm_match.group(1))
+            conf = frontmatter.get("confidence", {})
+            return conf.get("base_score", 0.5)
+    except Exception:
+        pass
+    return 0.5
+
+
+def _apply_layer_sorting(results: list) -> list:
+    """
+    按记忆层级优先级排序搜索结果。
+
+    sorting strategy:
+    1. 先按层级优先级排序
+    2. 同层级内按原搜索分数排序
+    """
+    # 为每个结果计算层级优先级
+    for r in results:
+        entry_name = r.get("id", r.get("filename", "").replace(".md", ""))
+        r["_layer_priority"] = _get_entry_layer(entry_name)
+        r["_confidence"] = _get_entry_confidence(entry_name)
+
+    # 按层级优先级排序，同层级按分数排序
+    results.sort(key=lambda x: (x.get("_layer_priority", 6), -x.get("score", 0)))
+
+    # 清理临时字段
+    for r in results:
+        r.pop("_layer_priority", None)
+
+    return results
+
+
 @router.get("/search")
 async def search(q: str = "", mode: str = "bm25", top: int = 8):
     """
@@ -40,19 +115,25 @@ async def search(q: str = "", mode: str = "bm25", top: int = 8):
     if mode == "bm25":
         from tools.search import search_wiki
         results = search_wiki(q, str(WIKI_DIR), top_k=top)
+
+        formatted_results = [
+            {
+                "id": r["filename"].replace(".md", ""),
+                "title": r["title"],
+                "filename": r["filename"],
+                "score": r["score"],
+                "snippet": r["snippet"],
+            }
+            for r in results
+        ]
+
+        # 按记忆层级排序
+        formatted_results = _apply_layer_sorting(formatted_results)
+
         return {
             "mode": mode,
             "query": q,
-            "results": [
-                {
-                    "id": r["filename"].replace(".md", ""),
-                    "title": r["title"],
-                    "filename": r["filename"],
-                    "score": r["score"],
-                    "snippet": r["snippet"],
-                }
-                for r in results
-            ],
+            "results": formatted_results,
         }
 
     elif mode in ("vector", "hybrid"):
@@ -88,6 +169,9 @@ async def search(q: str = "", mode: str = "bm25", top: int = 8):
                     "score": r["score"],
                     "snippet": snippet,
                 })
+
+            # 按记忆层级排序
+            results = _apply_layer_sorting(results)
 
             return {"mode": mode, "query": q, "results": results}
 

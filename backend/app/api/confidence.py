@@ -205,3 +205,63 @@ async def get_all_stats():
 
     stats = await asyncio.to_thread(_get_stats)
     return stats
+
+
+@router.post("/{name}/decay")
+async def apply_decay(name: str):
+    """
+    手动触发单个条目的衰减。
+
+    Args:
+        name: 条目名称
+
+    Returns:
+        dict: 衰减前后的置信度
+
+    Raises:
+        HTTPException: 条目不存在 (404)
+    """
+    entry_path = _get_entry_path(name)
+    if not entry_path:
+        raise HTTPException(status_code=404, detail="Entry not found")
+
+    def _decay():
+        import re
+        from datetime import datetime
+        from tools.forgetting import ForgettingEngine
+
+        content = entry_path.read_text(encoding="utf-8", errors="ignore")
+        fm_match = re.match(r'^---\n(.*?)\n---\n', content, re.DOTALL)
+        if not fm_match:
+            return {"old": None, "new": None, "message": "No frontmatter"}
+
+        frontmatter = yaml.safe_load(fm_match.group(1))
+        conf = frontmatter.get("confidence", {})
+        old_score = conf.get("base_score", 0.6)
+
+        # 计算衰减
+        engine = ForgettingEngine()
+        last_accessed = conf.get("last_accessed")
+        if last_accessed:
+            try:
+                last_access_dt = datetime.fromisoformat(last_accessed)
+                hours_since = (datetime.now() - last_access_dt).total_seconds() / 3600
+            except Exception:
+                hours_since = 720
+        else:
+            hours_since = 720
+
+        new_score = engine.apply_decay(frontmatter, hours_since)
+
+        # 更新 frontmatter
+        frontmatter["confidence"]["base_score"] = round(new_score, 2)
+        frontmatter["confidence"]["decay_factor"] = round(new_score / old_score if old_score > 0 else 1, 2)
+
+        new_fm = yaml.dump(frontmatter, allow_unicode=True, sort_keys=False)
+        new_content = f"---\n{new_fm}---\n{content[fm_match.end():]}"
+        entry_path.write_text(new_content, encoding="utf-8")
+
+        return {"old": old_score, "new": round(new_score, 2)}
+
+    result = await asyncio.to_thread(_decay)
+    return result

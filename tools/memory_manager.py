@@ -383,10 +383,27 @@ class MemoryManager:
 
         access_count = conf.get("access_count", 0)
         base_score = conf.get("base_score", 0.6)
+        last_accessed = conf.get("last_accessed")
 
         tier1_threshold = self.config["semantic"]["tier1_threshold"]
         tier2_threshold = self.config["semantic"]["tier2_threshold"]
         migration_access_threshold = self.config["semantic"]["migration_access_threshold"]
+        migration_days = self.config["semantic"].get("migration_days", 30)
+
+        # 计算 last_accessed 天数
+        days_since_access = 0
+        if last_accessed:
+            try:
+                last_access_dt = datetime.fromisoformat(last_accessed)
+                days_since_access = (datetime.now() - last_access_dt).days
+            except Exception:
+                pass
+
+        current_layer = self.get_layer(entry_name)
+
+        # 降级到 tier2：30 天未访问且 confidence > 0.5，当前在 tier1
+        if current_layer == "tier1" and days_since_access >= migration_days and base_score > tier2_threshold:
+            return "tier2"
 
         # 提升到 tier1
         if access_count > migration_access_threshold and base_score > tier1_threshold:

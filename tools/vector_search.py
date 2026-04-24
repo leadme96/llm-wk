@@ -220,7 +220,7 @@ class VectorSearchEngine:
         # RRF 融合
         weights = self.config.get("weights", {"bm25": 0.4, "vector": 0.6})
         results_list = [bm25_formatted, vector_results]
-        fused = self.rrf_fusion(results_list, weights)
+        fused = self.rrf_fusion(results_list, weights, apply_confidence_weight=True)
 
         return fused[:top_k]
 
@@ -229,6 +229,7 @@ class VectorSearchEngine:
         results_list: list,
         weights: dict = None,
         k: int = None,
+        apply_confidence_weight: bool = False,
     ) -> list:
         """
         Reciprocal Rank Fusion (加权版)。
@@ -237,10 +238,13 @@ class VectorSearchEngine:
             results_list: 各路搜索结果列表
             weights: 各路权重 {"bm25": 0.4, "vector": 0.6}
             k: RRF 参数
+            apply_confidence_weight: 是否应用置信度加权
 
         Returns:
             融合结果 [{id, score}]
         """
+        import re
+
         if weights is None:
             weights = {"bm25": 0.4, "vector": 0.6}
         if k is None:
@@ -254,8 +258,33 @@ class VectorSearchEngine:
                 doc_id = doc.get("id", doc.get("filename", ""))
                 scores[doc_id] += w * (1 / (k + rank))
 
+        # 应用置信度加权
+        if apply_confidence_weight:
+            for doc_id in scores:
+                confidence = self._get_entry_confidence(doc_id)
+                scores[doc_id] *= confidence
+
         sorted_results = sorted(scores.items(), key=lambda x: -x[1])
         return [{"id": doc_id, "score": round(score, 4)} for doc_id, score in sorted_results]
+
+    def _get_entry_confidence(self, entry_name: str) -> float:
+        """获取条目的置信度"""
+        import re
+
+        entry_path = ROOT / "wiki" / f"{entry_name}.md"
+        if not entry_path.exists():
+            return 0.5
+
+        try:
+            content = entry_path.read_text(encoding="utf-8", errors="ignore")
+            fm_match = re.match(r'^---\n(.*?)\n---\n', content, re.DOTALL)
+            if fm_match:
+                frontmatter = yaml.safe_load(fm_match.group(1))
+                conf = frontmatter.get("confidence", {})
+                return conf.get("base_score", 0.5)
+        except Exception:
+            pass
+        return 0.5
 
     def get_stats(self) -> dict:
         """

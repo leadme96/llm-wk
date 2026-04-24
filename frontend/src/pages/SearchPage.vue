@@ -4,8 +4,8 @@
       @search="handleSearch"
       @openIngest="openDrawer('ingest')"
       @openGenerate="openDrawer('generate')"
+      @openChat="openDrawer('chat')"
       @openSettings="openDrawer('settings')"
-      @openLogs="openDrawer('logs')"
     />
     <div class="main-content">
       <div class="search-panel">
@@ -17,6 +17,15 @@
             class="search-input"
             @keydown.enter="doSearch"
           />
+          <div class="mode-switcher">
+            <button
+              v-for="m in searchModes"
+              :key="m.value"
+              class="mode-btn"
+              :class="{ active: searchMode === m.value }"
+              @click="searchMode = m.value"
+            >{{ m.label }}</button>
+          </div>
           <button class="btn btn-primary" @click="doSearch">搜索</button>
         </div>
 
@@ -35,6 +44,7 @@
             <div class="result-snippet">{{ result.snippet }}</div>
             <div class="result-meta">
               <span class="result-score">相关度: {{ result.score.toFixed(2) }}</span>
+              <span v-if="result.mode" class="search-mode-badge">{{ result.mode }}</span>
             </div>
           </div>
         </div>
@@ -50,7 +60,7 @@
     <IngestDrawer v-if="drawer.ingest" @close="closeDrawer('ingest')" />
     <GenerateDrawer v-if="drawer.generate" @close="closeDrawer('generate')" />
     <SettingsDrawer v-if="drawer.settings" @close="closeDrawer('settings')" />
-    <LogsDrawer v-if="drawer.logs" @close="closeDrawer('logs')" />
+    <ChatDrawer v-if="drawer.chat" @close="closeDrawer('chat')" />
   </div>
 </template>
 
@@ -62,7 +72,7 @@ import StatusBar from '@/components/StatusBar.vue'
 import IngestDrawer from '@/components/IngestDrawer.vue'
 import GenerateDrawer from '@/components/GenerateDrawer.vue'
 import SettingsDrawer from '@/components/SettingsDrawer.vue'
-import LogsDrawer from '@/components/LogsDrawer.vue'
+import ChatDrawer from '@/components/ChatDrawer.vue'
 import { search } from '@/api'
 import type { SearchResult } from '@/types'
 
@@ -72,12 +82,19 @@ const route = useRoute()
 const query = ref('')
 const results = ref<SearchResult[]>([])
 const loading = ref(false)
+const searchMode = ref<string>('bm25')
+
+const searchModes = [
+  { value: 'bm25', label: '关键词' },
+  { value: 'vector', label: '语义' },
+  { value: 'hybrid', label: '混合' },
+]
 
 const drawer = ref({
   ingest: false,
   generate: false,
   settings: false,
-  logs: false,
+  chat: false,
 })
 
 function openDrawer(name: keyof typeof drawer.value) {
@@ -100,8 +117,8 @@ async function doSearch() {
 
   loading.value = true
   try {
-    const res = await search(query.value.trim())
-    results.value = res.results
+    const res = await search(query.value.trim(), 8, searchMode.value)
+    results.value = res.results.map(r => ({ ...r, mode: searchMode.value }))
   } finally {
     loading.value = false
   }
@@ -140,6 +157,46 @@ function openEntry(name: string) {
   display: flex;
   gap: 12px;
   margin-bottom: 24px;
+  align-items: center;
+}
+
+.mode-switcher {
+  display: flex;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.mode-btn {
+  padding: 8px 16px;
+  background: var(--bg0);
+  border: none;
+  border-right: 1px solid var(--border);
+  font-size: 13px;
+  color: var(--text2);
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.mode-btn:last-child {
+  border-right: none;
+}
+
+.mode-btn:hover {
+  background: var(--bg1);
+}
+
+.mode-btn.active {
+  background: var(--accent);
+  color: #fff;
+}
+
+.search-mode-badge {
+  font-size: 10px;
+  background: var(--border);
+  padding: 2px 8px;
+  border-radius: 4px;
+  margin-left: 8px;
 }
 
 .search-input {

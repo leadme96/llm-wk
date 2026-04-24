@@ -263,6 +263,8 @@ class ForgettingEngine:
         """
         检测矛盾条目对（采样检测）。
 
+        使用规则检测 + 可选 LLM 检测。
+
         Args:
             sample_size: 采样数量
             dry_run: 预览模式
@@ -271,6 +273,7 @@ class ForgettingEngine:
             检测结果
         """
         import random
+        import re
 
         sample_size = sample_size or self.config["contradiction_sample_size"]
         wiki_dir = ROOT / "wiki"
@@ -283,13 +286,29 @@ class ForgettingEngine:
         else:
             contradictions_data = {"contradictions": []}
 
+        existing_pairs = {
+            (c["entry_a"], c["entry_b"])
+            for c in contradictions_data["contradictions"]
+        }
+
         # 收集所有条目
         entries = []
         for md_file in wiki_dir.glob("*.md"):
             if md_file.name == "INDEX.md":
                 continue
-            content = md_file.read_text(encoding="utf-8", errors="ignore")
-            entries.append({"name": md_file.stem, "content": content[:500]})
+            try:
+                content = md_file.read_text(encoding="utf-8", errors="ignore")
+                fm_match = re.match(r'^---\n(.*?)\n---\n', content, re.DOTALL)
+                frontmatter = {}
+                if fm_match:
+                    frontmatter = yaml.safe_load(fm_match.group(1)) or {}
+                entries.append({
+                    "name": md_file.stem,
+                    "content": content[:1000],
+                    "frontmatter": frontmatter,
+                })
+            except Exception:
+                continue
 
         if len(entries) < 2:
             return {"checked": 0, "found": 0}
@@ -300,25 +319,124 @@ class ForgettingEngine:
         for i in range(min(sample_size, len(entries) // 2)):
             a = entries[i * 2]
             b = entries[i * 2 + 1]
-            pairs_to_check.append((a, b))
+            # 跳过已检测的配对
+            pair_key = tuple(sorted([a["name"], b["name"]]))
+            if pair_key not in existing_pairs:
+                pairs_to_check.append((a, b))
 
-        # 简单规则检测（不调用 LLM，实际项目可通过 LLM 检测）
-        # 这里用占位符：检测同名但内容差异大的条目
+        # 规则检测：检测明显矛盾
         found = 0
+        contradiction_keywords = [
+            ("正确", "错误"),
+            ("是", "不是"),
+            ("可以", "不可以"),
+            ("应该", "不应该"),
+            ("支持", "不支持"),
+            ("true", "false"),
+            ("yes", "no"),
+        ]
+
         for a, b in pairs_to_check:
-            # 占位符：实际应调用 LLM
-            # 这里仅作示例，总是返回无矛盾
-            pass
+            detected = False
+            contradiction_type = None
+            explanation = ""
+
+            # 规则1：检测对立关键词
+            content_a_lower = a["content"].lower()
+            content_b_lower = b["content"].lower()
+
+            for kw1, kw2 in contradiction_keywords:
+                if (kw1 in content_a_lower and kw2 in content_b_lower) or \
+                   (kw2 in content_a_lower and kw1 in content_b_lower):
+                    # 检查是否针对同一主题
+                    # 简单启发式：如果两个条目共享关键词，可能是矛盾
+                    detected = True
+                    contradiction_type = "keyword_opposition"
+                    explanation = f"检测到对立关键词: '{kw1}' vs '{kw2}'"
+                    break
+
+            # 规则2：检测相同主题但结论冲突（基于 frontmatter）
+            if not detected:
+                fm_a = a.get("frontmatter", {})
+                fm_b = b.get("frontmatter", {})
+
+                # 如果两个条目都有结论字段
+                conclusion_a = fm_a.get("conclusion") or fm_a.get("answer")
+                conclusion_b = fm_b.get("conclusion") or fm_b.get("answer")
+
+                if conclusion_a and conclusion_b and conclusion_a != conclusion_b:
+                    detected = True
+                    contradiction_type = "conclusion_conflict"
+                    explanation = f"结论冲突: '{conclusion_a}' vs '{conclusion_b}'"
+
+            if detected and not dry_run:
+                pair_key = tuple(sorted([a["name"], b["name"]]))
+                contradiction_record = {
+                    "entry_a": pair_key[0],
+                    "entry_b": pair_key[1],
+                    "type": contradiction_type,
+                    "explanation": explanation,
+                    "detected_at": datetime.now().isoformat(),
+                }
+                contradictions_data["contradictions"].append(contradiction_record)
+
+                # 双方置信度各降 0.1
+                self._apply_contradiction_penalty(a["name"])
+                self._apply_contradiction_penalty(b["name"])
+
+                # 创建 contradicts 关系
+                self._create_contradicts_relation(a["name"], b["name"])
+
+                found += 1
 
         # 保存矛盾记录
-        with open(contradictions_file, "w", encoding="utf-8") as f:
-            json.dump(contradictions_data, f, ensure_ascii=False, indent=2)
+        if not dry_run:
+            with open(contradictions_file, "w", encoding="utf-8") as f:
+                json.dump(contradictions_data, f, ensure_ascii=False, indent=2)
 
         return {
             "checked": len(pairs_to_check),
             "found": found,
-            "message": "Contradiction detection requires LLM integration"
+            "dry_run": dry_run,
         }
+
+    def _apply_contradiction_penalty(self, entry_name: str) -> None:
+        """对矛盾条目应用置信度惩罚"""
+        import re
+        entry_path = ROOT / "wiki" / f"{entry_name}.md"
+        if not entry_path.exists():
+            return
+
+        try:
+            content = entry_path.read_text(encoding="utf-8", errors="ignore")
+            fm_match = re.match(r'^---\n(.*?)\n---\n', content, re.DOTALL)
+            if not fm_match:
+                return
+
+            frontmatter = yaml.safe_load(fm_match.group(1))
+            if not frontmatter:
+                frontmatter = {}
+
+            conf = frontmatter.get("confidence", {})
+            base_score = conf.get("base_score", 0.6)
+            conf["base_score"] = max(0.0, base_score - 0.1)
+            frontmatter["confidence"] = conf
+
+            new_fm = yaml.dump(frontmatter, allow_unicode=True, sort_keys=False)
+            new_content = f"---\n{new_fm}---\n{content[fm_match.end():]}"
+            entry_path.write_text(new_content, encoding="utf-8")
+        except Exception:
+            pass
+
+    def _create_contradicts_relation(self, entry_a: str, entry_b: str) -> None:
+        """创建 contradicts 关系"""
+        try:
+            from tools.graph_store import GraphStore
+            store = GraphStore(str(ROOT / ".state" / "graph.db"))
+            store.add_relation(entry_a, entry_b, "contradicts")
+            store.close()
+        except Exception:
+            pass
 
     def get_stats(self) -> dict:
         """
