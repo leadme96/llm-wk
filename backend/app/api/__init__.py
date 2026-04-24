@@ -5,6 +5,8 @@ from .query import router as query_router
 from .compile import router as compile_router
 from .logs import router as logs_router
 from .ingest import router as ingest_router
+from .chat import router as chat_router
+from .confidence import router as confidence_router
 
 __all__ = [
     "config_router",
@@ -13,4 +15,6 @@ __all__ = [
     "compile_router",
     "logs_router",
     "ingest_router",
+    "chat_router",
+    "confidence_router",
 ]

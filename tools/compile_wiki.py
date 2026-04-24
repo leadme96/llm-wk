@@ -23,6 +23,7 @@ sys.path.insert(0, str(ROOT))
 from tools.llm_client import LLMClient
 from tools.state import StateManager
 from tools.parser import parse_wiki_entries
+from tools.confidence import ConfidenceEngine
 
 try:
     from rich.console import Console
@@ -69,10 +70,14 @@ def find_related_entries(raw_content: str, wiki_dir: str, top_k: int = 3) -> str
     return "\n\n".join(parts) if parts else "（暂无相关条目）"
 
 
-def write_wiki_entries(entries: list, wiki_dir: str) -> list:
-    """将解析后的条目写入 wiki/ 目录"""
+def write_wiki_entries(entries: list, wiki_dir: str, source_file: str = "") -> list:
+    """将解析后的条目写入 wiki/ 目录，自动注入 confidence 字段"""
+    import re
     wiki_path = Path(wiki_dir)
     written = []
+
+    # 创建置信度引擎
+    conf_engine = ConfidenceEngine()
 
     for entry in entries:
         filename = entry["filename"]
@@ -84,6 +89,28 @@ def write_wiki_entries(entries: list, wiki_dir: str) -> list:
             target = wiki_path / filename
 
         target.parent.mkdir(parents=True, exist_ok=True)
+
+        # 处理 frontmatter：检查并补充 confidence 字段
+        fm_match = re.match(r'^---\n(.*?)\n---\n', content, re.DOTALL)
+        if fm_match and filename != "INDEX.md":
+            try:
+                frontmatter = yaml.safe_load(fm_match.group(1))
+                if frontmatter and "confidence" not in frontmatter:
+                    # 解析 sources
+                    sources = frontmatter.get("sources", [])
+                    src = sources[0] if sources else source_file
+
+                    # 计算 confidence
+                    frontmatter["confidence"] = conf_engine.create_confidence_field(
+                        src, content
+                    )
+
+                    # 重写 content
+                    new_fm = yaml.dump(frontmatter, allow_unicode=True, sort_keys=False)
+                    content = f"---\n{new_fm}---\n{content[fm_match.end():]}"
+            except Exception:
+                pass  # 解析失败时不处理
+
         target.write_text(content, encoding="utf-8")
         written.append(str(target))
 
@@ -139,7 +166,7 @@ def compile_single_file(
     response = client.call(prompt)
     entries = parse_wiki_entries(response)
 
-    written = write_wiki_entries(entries, wiki_dir)
+    written = write_wiki_entries(entries, wiki_dir, source_file=filepath)
 
     # 标记已处理
     file_hash = state.file_hash(filepath)
@@ -162,10 +189,12 @@ def run_compile(
     single_file: Optional[str] = None,
     config_path: str = "config.yaml",
     progress_callback=None,
+    files: Optional[list] = None,
 ) -> dict:
     """
     执行编译，返回结果字典。
     progress_callback: 可选的进度回调函数 (msg: str, data: dict) -> None
+    files: 可选的待编译文件列表
     """
     config = load_config(config_path)
     paths = config.get("paths", {})
@@ -180,7 +209,9 @@ def run_compile(
     template = load_template(templates_dir, "compile.txt")
 
     # 确定待处理文件
-    if single_file:
+    if files:
+        pending = [f for f in files if Path(f).exists()]
+    elif single_file:
         pending = [single_file] if Path(single_file).exists() else []
     elif full:
         pending = [str(f) for f in Path(raw_dir).rglob("*.md")]

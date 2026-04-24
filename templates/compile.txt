@@ -29,6 +29,14 @@
 related_concepts: [概念A, 概念B]
 sources: [原始文件名]
 last_updated: {today}
+confidence:
+  base_score: 0.6
+  source_type: unknown
+  verified_count: 0
+  access_count: 0
+  last_accessed: null
+  decay_factor: 1.0
+  locked: false
 ---
 
 ## 定义
