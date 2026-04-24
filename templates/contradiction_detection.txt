@@ -1,0 +1,19 @@
+你是一个知识矛盾检测器。判断以下两个条目是否存在语义矛盾。
+
+条目 A:
+{entry_a_content}
+
+条目 B:
+{entry_b_content}
+
+判断标准：
+- 直接矛盾：A 明确否定 B 的核心观点
+- 间接矛盾：A 和 B 的结论在特定条件下冲突
+- 无矛盾：A 和 B 可以同时成立
+
+输出格式：
+<result>
+<has_contradiction>true|false</has_contradiction>
+<type>direct|indirect|none</type>
+<explanation>矛盾说明...</explanation>
+</result>
