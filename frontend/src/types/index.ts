@@ -3,6 +3,7 @@ export interface GraphNode {
   id: string
   label: string
   type: 'entry' | 'stub' | 'answer'
+  entity_type?: string
   description?: string
   link_count: number
   cited_count: number
@@ -11,11 +12,23 @@ export interface GraphNode {
 export interface GraphEdge {
   source: string
   target: string
+  relation_type?: string
+  is_directed?: boolean
 }
 
 export interface GraphData {
   nodes: GraphNode[]
   edges: GraphEdge[]
+}
+
+export interface ConfidenceInfo {
+  base_score: number
+  source_type: string
+  verified_count: number
+  access_count: number
+  last_accessed: string | null
+  decay_factor: number
+  locked: boolean
 }
 
 export interface Entry {
@@ -26,6 +39,8 @@ export interface Entry {
   body_html: string
   links: string[]
   backlinks: string[]
+  confidence?: ConfidenceInfo
+  entity_type?: string
 }
 
 export interface SearchResult {
@@ -33,6 +48,8 @@ export interface SearchResult {
   filename: string
   score: number
   snippet: string
+  id?: string
+  mode?: string
 }
 
 export interface Config {
@@ -63,4 +80,25 @@ export interface CompileStatus {
   files_pending: number
   total: number
   completed: number
+}
+
+export interface ChatResponse {
+  reply: string
+  sources: string[]
+  cost_usd: number
+  tokens: { input: number; output: number }
+}
+
+export interface ChatMessage {
+  role: 'user' | 'assistant'
+  content: string
+}
+
+export interface MemoryStats {
+  working: { count: number }
+  episodic: { count: number }
+  core: { count: number }
+  tier1: { count: number }
+  tier2: { count: number }
+  tier3: { count: number }
 }

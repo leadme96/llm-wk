@@ -49,6 +49,42 @@
           </div>
         </div>
 
+        <div class="settings-section">
+          <h4>记忆设置</h4>
+          <div class="form-group">
+            <label>冷静期（天）</label>
+            <input
+              v-model.number="form.memory_cooldown_days"
+              type="number"
+              min="1"
+              max="30"
+              placeholder="7"
+            />
+          </div>
+          <div class="form-group">
+            <label>归档阈值</label>
+            <input
+              v-model.number="form.archive_threshold"
+              type="number"
+              min="0"
+              max="1"
+              step="0.05"
+              placeholder="0.1"
+            />
+          </div>
+          <div class="form-group">
+            <label>半衰期（小时）</label>
+            <input
+              v-model.number="form.half_life_hours"
+              type="number"
+              min="24"
+              max="2160"
+              placeholder="720"
+            />
+          </div>
+          <p class="hint">半衰期越长，知识衰减越慢</p>
+        </div>
+
         <button class="btn btn-primary btn-block" @click="saveSettings" :disabled="saving">
           {{ saving ? '保存中...' : '保存设置' }}
         </button>
@@ -74,6 +110,9 @@ const form = reactive({
   api_key: '',
   base_url: '',
   git_auto_commit: false,
+  memory_cooldown_days: 7,
+  archive_threshold: 0.1,
+  half_life_hours: 720,
 })
 
 const testing = ref(false)
@@ -252,5 +291,11 @@ async function saveSettings() {
   font-size: 14px;
   text-align: center;
   color: var(--success);
+}
+
+.hint {
+  font-size: 11px;
+  color: var(--text2);
+  margin: -8px 0 16px;
 }
 </style>
