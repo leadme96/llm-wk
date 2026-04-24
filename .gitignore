@@ -37,3 +37,5 @@ Thumbs.db
 # Secrets
 .env
 *.pem
+raw/articles
+wiki/

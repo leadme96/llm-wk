@@ -14,10 +14,10 @@
       />
     </div>
     <div class="actions">
-      <button class="btn btn-icon" @click="$emit('openIngest')" title="添加内容">+</button>
-      <button class="btn btn-icon" @click="$emit('openGenerate')" title="生成内容">⚡</button>
-      <button class="btn btn-icon" @click="$emit('openLogs')" title="日志">📋</button>
-      <button class="btn btn-icon" @click="$emit('openSettings')" title="设置">⚙</button>
+      <button class="btn btn-icon" @click="clearSearchAndEmit('openIngest')" title="添加内容">+</button>
+      <button class="btn btn-icon" @click="clearSearchAndEmit('openGenerate')" title="生成内容">⚡</button>
+      <button class="btn btn-icon" @click="clearSearchAndEmit('openChat')" title="对话">💬</button>
+      <button class="btn btn-icon" @click="clearSearchAndEmit('openSettings')" title="设置">⚙</button>
     </div>
   </header>
 </template>
@@ -30,8 +30,8 @@ const emit = defineEmits<{
   search: [query: string]
   openIngest: []
   openGenerate: []
+  openChat: []
   openSettings: []
-  openLogs: []
 }>()
 
 const router = useRouter()
@@ -56,6 +56,13 @@ function doSearch() {
 
 function goHome() {
   router.push('/')
+}
+
+function clearSearchAndEmit(event: 'openIngest' | 'openGenerate' | 'openChat' | 'openSettings') {
+  clearTimeout(searchTimer)
+  searchQuery.value = ''
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  emit(event as any)
 }
 </script>
 

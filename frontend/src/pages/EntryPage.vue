@@ -4,8 +4,8 @@
       @search="handleSearch"
       @openIngest="openDrawer('ingest')"
       @openGenerate="openDrawer('generate')"
+      @openChat="openDrawer('chat')"
       @openSettings="openDrawer('settings')"
-      @openLogs="openDrawer('logs')"
     />
     <div class="main-content">
       <div class="graph-placeholder">
@@ -26,7 +26,7 @@
     <IngestDrawer v-if="drawer.ingest" @close="closeDrawer('ingest')" />
     <GenerateDrawer v-if="drawer.generate" @close="closeDrawer('generate')" />
     <SettingsDrawer v-if="drawer.settings" @close="closeDrawer('settings')" />
-    <LogsDrawer v-if="drawer.logs" @close="closeDrawer('logs')" />
+    <ChatDrawer v-if="drawer.chat" @close="closeDrawer('chat')" />
   </div>
 </template>
 
@@ -39,7 +39,7 @@ import StatusBar from '@/components/StatusBar.vue'
 import IngestDrawer from '@/components/IngestDrawer.vue'
 import GenerateDrawer from '@/components/GenerateDrawer.vue'
 import SettingsDrawer from '@/components/SettingsDrawer.vue'
-import LogsDrawer from '@/components/LogsDrawer.vue'
+import ChatDrawer from '@/components/ChatDrawer.vue'
 import { useGraphStore } from '@/stores'
 
 const props = defineProps<{
@@ -56,7 +56,7 @@ const drawer = ref({
   ingest: false,
   generate: false,
   settings: false,
-  logs: false,
+  chat: false,
 })
 
 function openDrawer(name: keyof typeof drawer.value) {

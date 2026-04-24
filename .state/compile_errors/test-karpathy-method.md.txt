@@ -1,4 +1,0 @@
-File: raw/articles/test-karpathy-method.md
-Time: 2026-04-21T22:05:25.977694
-Error:
-Error code: 400 - {'id': '692eb6b7d296d5d3a8dd2faa838f4163', 'error': {'message': 'invalid model', 'type': 'runtime_error', 'param': None, 'code': '20033'}}

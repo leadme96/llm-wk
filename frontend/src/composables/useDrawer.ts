@@ -1,7 +1,7 @@
 /** Drawer 状态管理 */
 import { ref, type Ref } from 'vue'
 
-export type DrawerType = 'ingest' | 'generate' | 'settings' | 'logs'
+export type DrawerType = 'ingest' | 'generate' | 'settings' | 'chat'
 
 export function useDrawer(initialOpen: DrawerType[] = []) {
   const openDrawers: Ref<Set<DrawerType>> = ref(new Set(initialOpen))

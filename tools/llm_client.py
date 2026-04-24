@@ -190,6 +190,65 @@ class LLMClient:
 
         raise Exception(f"API 调用失败（已重试 {self.retry_count} 次）：{last_error}")
 
+    def call_with_history(self, messages: list[dict], system: Optional[str] = None,
+                          max_tokens: Optional[int] = None) -> str:
+        """
+        支持消息历史的调用。
+
+        messages 格式: [{"role": "user"|"assistant", "content": "..."}]
+        """
+        effective_max_tokens = max_tokens or self.max_tokens
+
+        kwargs = {
+            "model": self.model,
+            "max_tokens": effective_max_tokens,
+            "messages": messages,
+        }
+        if system:
+            kwargs["system"] = system
+
+        last_error = None
+        for attempt in range(self.retry_count):
+            try:
+                response = self.client.messages.create(**kwargs)
+
+                input_tok = response.usage.input_tokens
+                output_tok = response.usage.output_tokens
+                cost = self._calc_cost(input_tok, output_tok)
+
+                self._calls += 1
+                self._input_tokens += input_tok
+                self._output_tokens += output_tok
+                self._cost_usd += cost
+
+                return "".join(
+                    block.text
+                    for block in response.content
+                    if block.type == "text"
+                )
+
+            except self._anthropic.APIStatusError as e:
+                last_error = e
+                if e.status_code in (429, 529):
+                    wait = self.retry_delay_base ** (attempt + 1)
+                    logger.warning(f"限流，{wait}s 后重试")
+                    time.sleep(wait)
+                elif e.status_code >= 500:
+                    wait = self.retry_delay_base ** (attempt + 1)
+                    logger.warning(f"服务器错误 {e.status_code}，{wait}s 后重试")
+                    time.sleep(wait)
+                else:
+                    logger.error(f"API 错误 {e.status_code}（不重试）")
+                    raise
+
+            except Exception as e:
+                last_error = e
+                wait = self.retry_delay_base ** (attempt + 1)
+                logger.warning(f"调用异常 {e}，{wait}s 后重试")
+                time.sleep(wait)
+
+        raise Exception(f"API 调用失败（已重试 {self.retry_count} 次）：{last_error}")
+
     def get_cost_summary(self) -> dict:
         return {
             "calls": self._calls,

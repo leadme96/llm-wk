@@ -55,6 +55,32 @@ async def compile_status():
     }
 
 
+@router.get("/compile/pending")
+async def get_pending_files():
+    """获取待编译文件列表"""
+    raw_dir = ROOT / "raw"
+    if not raw_dir.exists():
+        return {"files": []}
+
+    try:
+        from tools.state import StateManager
+        state = StateManager(str(ROOT / ".state"))
+        pending = state.get_unprocessed_files(str(raw_dir))
+
+        files = []
+        for f in pending:
+            path = Path(f)
+            files.append({
+                "path": f,
+                "name": path.name,
+                "dir": path.parent.name,
+            })
+
+        return {"files": files}
+    except Exception as e:
+        return {"files": [], "error": str(e)}
+
+
 @router.post("/compile")
 async def start_compile(body: dict = {}):
     """启动编译"""
@@ -63,15 +89,18 @@ async def start_compile(body: dict = {}):
 
     _compile_state["running"] = True
     _compile_state["log"] = []
+
+    # 支持指定文件列表
+    files = body.get("files", [])
     mode = body.get("mode", "incremental")
 
     # 后台运行编译
-    asyncio.create_task(_run_compile(full=(mode == "full")))
+    asyncio.create_task(_run_compile(full=(mode == "full"), files=files))
 
-    return {"ok": True, "mode": mode}
+    return {"ok": True, "mode": mode, "files": len(files) if files else "all"}
 
 
-async def _run_compile(full: bool = False):
+async def _run_compile(full: bool = False, files: list = None):
     """执行编译"""
     try:
         from tools.compile_wiki import run_compile
@@ -83,20 +112,28 @@ async def _run_compile(full: bool = False):
             if len(_compile_state["log"]) > 200:
                 _compile_state["log"] = _compile_state["log"][-200:]
 
-        # 先统计待编译数量
+        # 确定待编译文件
         raw_dir = ROOT / "raw"
-        if raw_dir.exists():
+        if files:
+            # 指定文件列表
+            pending = [f for f in files if Path(f).exists()]
+            _compile_state["total"] = len(pending)
+            _compile_state["completed"] = 0
+        elif raw_dir.exists():
             from tools.state import StateManager
             state = StateManager(str(ROOT / ".state"))
             pending = state.get_unprocessed_files(str(raw_dir))
             _compile_state["total"] = len(pending)
             _compile_state["completed"] = 0
+        else:
+            pending = []
 
         result = await asyncio.to_thread(
             run_compile,
             full=full,
             config_path=str(ROOT / "config.yaml"),
             progress_callback=progress_callback,
+            files=pending if files else None,
         )
 
         _compile_state["log"].append(

@@ -2,7 +2,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 
-export type DrawerType = 'ingest' | 'generate' | 'settings' | 'logs'
+export type DrawerType = 'ingest' | 'generate' | 'settings' | 'chat'
 
 export const useDrawerStore = defineStore('drawer', () => {
   const openDrawers = ref<Set<DrawerType>>(new Set())
